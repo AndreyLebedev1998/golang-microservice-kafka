@@ -1,0 +1,194 @@
+version: '3.8'
+
+services:
+  # ИНФРАСТРУКТУРА (общая для всех микросервисов)
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    restart: always
+    command: redis-server --requirepass myredispassword
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: pg_db
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: mypassword
+      POSTGRES_DB: mydb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  pgadmin:
+    image: dpage/pgadmin4
+    restart: always
+    ports:
+      - "6080:80"
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+    depends_on:
+      - postgres
+    volumes:
+      - ./pgadmin/servers.json:/pgadmin4/servers.json
+      - ./pgadmin/pgpass:/pgpass
+
+  # KAFKA (если нужна)
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.4.0
+    restart: always
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.4.0
+    restart: always
+    depends_on:
+      zookeeper:
+        condition: service_started
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-topics --bootstrap-server localhost:29092 --list || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # МИКРОСЕРВИС 1 (например, сервис заказов)
+  microservice-first:
+    build: ./microservice-1  # Указываем путь к папке
+    container_name: orders-service
+    restart: always
+    ports:
+      - "8091:8080"  # Другой порт!
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      kafka:
+        condition: service_started
+    volumes:
+      - ./microservice-1:/backend  # Монтируем папку микросервиса
+    environment:
+      # Общие переменные
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: mypassword
+      DB_NAME: mydb
+      DB_CONN: "user=postgres password=mypassword dbname=mydb host=postgres sslmode=disable"
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: myredispassword
+      
+      # Специфичные для микросервиса 1
+      SERVICE_NAME: orders-service
+      HTTP_PORT: "8080"
+      KAFKA_BROKERS: kafka:29092
+      KAFKA_TOPIC_ORDERS: orders
+      
+      # Для goose миграций
+      GOOSE_MIGRATION_DIR: "./migrations"
+      
+      # JWT (если нужно)
+      JWT_SECRET: 8fhj3k4j5h2k3j4h5k6j7h8k9j2h3j4k5h6j7h8k9j0k1j2h3g4f5d6s7a8s9d0f
+
+  # МИКРОСЕРВИС 2 (например, сервис уведомлений)
+  microservice-second:
+    build: ./microservice-2  # Указываем путь к другой папке
+    container_name: notifications-service
+    restart: always
+    ports:
+      - "8092:8080"  # Ещё другой порт!
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      kafka:
+        condition: service_started
+    volumes:
+      - ./microservice-2:/backend  # Монтируем другую папку
+    environment:
+      # Общие переменные
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: mypassword
+      DB_NAME: mydb
+      DB_CONN: "user=postgres password=mypassword dbname=mydb host=postgres sslmode=disable"
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: myredispassword
+      
+      # Специфичные для микросервиса 2
+      SERVICE_NAME: notifications-service
+      HTTP_PORT: "8080"
+      KAFKA_BROKERS: kafka:29092
+      KAFKA_GROUP_ID: notifications-group  # Consumer group
+      KAFKA_TOPIC_ORDERS: orders           # Подписываемся на топик заказов
+      
+      # Для goose миграций (если у этого сервиса своя БД)
+      GOOSE_MIGRATION_DIR: "./migrations"
+      
+      # Email настройки (пример)
+      SMTP_HOST: smtp.gmail.com
+      SMTP_PORT: "587"
+      SMTP_USER: "noreply@example.com"
+      SMTP_PASSWORD: "password"
+  
+  microservice-third:
+    build: ./microservice-3  # Указываем путь к другой папке
+    container_name: trigger-service
+    restart: always
+    ports:
+      - "8093:8080"  # Ещё другой порт!
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      kafka:
+        condition: service_started
+    volumes:
+      - ./microservice-3:/backend  # Монтируем другую папку
+    environment:
+      # Общие переменные
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: mypassword
+      DB_NAME: mydb
+      DB_CONN: "user=postgres password=mypassword dbname=mydb host=postgres sslmode=disable"
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: myredispassword
+
+      SERVICE_NAME: notifications-service
+      HTTP_PORT: "8080"
+      KAFKA_BROKERS: kafka:29092
+      KAFKA_GROUP_ID: notifications-group  # Consumer group
+      KAFKA_TOPIC_ORDERS: orders           # Подписываемся на топик заказов
+
+      GOOSE_MIGRATION_DIR: "./migrations"
+
+volumes:
+  postgres_data:
