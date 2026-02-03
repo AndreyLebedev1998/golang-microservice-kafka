@@ -2,6 +2,7 @@ package main
 
 import (
 	"calorie-backend/cors"
+	createkafkatopic "calorie-backend/create-kafka-topic"
 	"calorie-backend/endpoint"
 	"context"
 	"database/sql"
@@ -11,15 +12,20 @@ import (
 	"os"
 
 	"github.com/redis/go-redis/v9"
+	"github.com/segmentio/kafka-go"
 
 	_ "github.com/lib/pq"
 )
+
+var writer *kafka.Writer
 
 func main() {
 	host := os.Getenv("DB_HOST")
 	user := os.Getenv("DB_USER")
 	password := os.Getenv("DB_PASSWORD")
 	dbname := os.Getenv("DB_NAME")
+	kafkaBroker := os.Getenv("KAFKA_BROKERS")
+	topicName := "my-great-topic"
 	var db *sql.DB
 
 	psqlInfo := fmt.Sprintf(
@@ -62,9 +68,29 @@ func main() {
 		w.Write([]byte("🔥 Сервер запущен и работает"))
 	})
 
+	errorKafka := createkafkatopic.CreateKafkaTopic(
+		kafkaBroker,
+		topicName,
+		6,
+		1,
+	)
+
+	if errorKafka != nil {
+		fmt.Println("kafka topic error", errorKafka)
+	} else {
+		fmt.Println("Kafka topic create:", topicName)
+	}
+
+	writer = kafka.NewWriter(kafka.WriterConfig{
+		Brokers: []string{os.Getenv("KAFKA_BROKERS")},
+		Topic:   topicName,
+	})
+
+	defer writer.Close()
+
 	mux.Handle("/trigger", cors.WithCORS(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		log.Println("starting server on :8091")
-		endpoint.Endpoint(w, r, ctx)
+		endpoint.Endpoint(w, r, ctx, writer)
 	})))
 
 	http.ListenAndServe(":8080", mux)

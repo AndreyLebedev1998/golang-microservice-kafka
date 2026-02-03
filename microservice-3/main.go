@@ -64,7 +64,7 @@ func main() {
 
 	reader := kafka.NewReader(kafka.ReaderConfig{
 		Brokers: []string{os.Getenv("KAFKA_BROKERS")},
-		Topic:   "my-topic",
+		Topic:   "my-great-topic",
 		GroupID: "my-group-id",
 	})
 

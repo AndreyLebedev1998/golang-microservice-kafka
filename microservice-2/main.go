@@ -67,13 +67,13 @@ func main() {
 
 	reader := kafka.NewReader(kafka.ReaderConfig{
 		Brokers: []string{os.Getenv("KAFKA_BROKERS")},
-		Topic:   "my-topic",
+		Topic:   "my-great-topic",
 		GroupID: "my-groupID",
 	})
 
 	writer = kafka.NewWriter(kafka.WriterConfig{
 		Brokers: []string{os.Getenv("KAFKA_BROKERS")},
-		Topic:   "my-topic",
+		Topic:   "my-great-topic",
 	})
 
 	defer reader.Close()
@@ -108,7 +108,7 @@ func main() {
 				Value: payload,
 			})
 			if errKafka != nil {
-				fmt.Println("Ошибка")
+				fmt.Println("Ошибка", errKafka)
 				continue
 			}
 		}

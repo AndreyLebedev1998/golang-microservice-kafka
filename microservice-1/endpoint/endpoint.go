@@ -6,12 +6,9 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 
 	"github.com/segmentio/kafka-go"
 )
-
-var writer *kafka.Writer
 
 type Example struct {
 	Text string `json:"text"`
@@ -22,7 +19,7 @@ type MessageKafka struct {
 	Stage int
 }
 
-func Endpoint(w http.ResponseWriter, r *http.Request, ctx context.Context) {
+func Endpoint(w http.ResponseWriter, r *http.Request, ctx context.Context, writer *kafka.Writer) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -47,15 +44,11 @@ func Endpoint(w http.ResponseWriter, r *http.Request, ctx context.Context) {
 		return
 	}
 
-	writer = kafka.NewWriter(kafka.WriterConfig{
-		Brokers: []string{os.Getenv("KAFKA_BROKERS")},
-		Topic:   "my-topic",
-	})
-	defer writer.Close()
-
 	errKafka := writer.WriteMessages(ctx, kafka.Message{
 		Value: payload,
+		Key:   []byte("my-key"),
 	})
+
 	if errKafka != nil {
 		fmt.Println("Ошибка", errKafka)
 		return
